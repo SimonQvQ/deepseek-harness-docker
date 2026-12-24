@@ -74,13 +74,19 @@ const IS_LOOPBACK_OVERRIDE = `<script>
     var origLoad = loader.load.bind(loader)
     loader.load = function (handoff) {
       var factory = handoff && handoff.factory
-      if (typeof factory === 'function') {
+      // Only the connection plugin supplies the isLoopback surface we override.
+      // Wrapping every plugin's apply changes unrelated plugins' activation
+      // behavior (and racing async plugins can fail the boot audit).
+      if (handoff && handoff.id === '@deepseek-ai/dsh-client-connection' && typeof factory === 'function') {
         handoff.factory = function (require) {
           var exports = factory(require)
           var apply = exports && exports.apply
           if (typeof apply === 'function') {
             exports.apply = function (ctx) {
-              var result = apply(ctx)
+              // Preserve every argument (notably the synced plugin config) when
+              // forwarding to the original apply. Passing only ctx made plugins
+              // with a Config schema receive undefined and fail during boot.
+              var result = apply.apply(this, arguments)
               try {
                 var connection = ctx && ctx.get && ctx.get('connection')
                 if (connection) {
